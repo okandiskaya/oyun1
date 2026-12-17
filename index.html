@@ -214,6 +214,10 @@ td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:
   background:radial-gradient(ellipse at center,transparent 42%,#5a0008b0 72%,#2a0004f0 100%)}
 #flas{background:radial-gradient(circle,#ff000020 20%,#b0001acc)}
 .renkcip.secili{background:var(--c)}
+
+#esitleEkran{position:fixed;inset:0;z-index:7;display:grid;place-items:center;background:#0b0820e6;text-align:center}
+#esitleEkran span{display:block;font-size:20px;font-weight:700;color:var(--soluk);margin-bottom:6px}
+#esitleEkran b{font-size:64px;font-weight:800;color:var(--vurgu)}
 </style></head><body>
 <video id="v" playsinline muted autoplay></video>
 <div id="flas"></div>
@@ -287,7 +291,9 @@ td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:
       <button class="secenek" data-mm="klasik"><b>Klasik</b><span>Ölen 5 saniye sonra yeniden doğar. Süre bitince en çok öldüren kazanır.</span></button>
       <button class="secenek" data-mm="eleme"><b>Eleme</b><span>Ölen oyundan çıkar ve bir daha doğmaz. Ayakta kalan son oyuncu kazanır.</span></button>
     </div>
-    <p id="uyariYon" hidden>Bu telefonun pusulası çalışmıyor. 3 kişi veya daha kalabalıksanız kimin vurulduğu bulunamayabilir.</p>
+    <button class="dugme" id="esitled">Pusulaları eşitle</button>
+    <p class="aciklama" style="font-size:13px">Maçtan önce herkes aynı duvara veya kapıya dönsün, biri bu düğmeye bassın. Kimin vurulduğu daha doğru bulunur.</p>
+    <p id="uyariYon" hidden>Bu telefonun pusulası çalışmıyor; bu telefonla yapılan vuruşlarda yön kontrolü yapılamaz.</p>
     <button class="dugme ana" id="basla">Maçı başlat</button>
   </div>
 </section>
@@ -316,6 +322,7 @@ td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:
 <canvas id="kanc"></canvas>
 <div id="kanKenar"></div>
 <div id="olum" hidden><b id="olumbaslik">Vuruldun</b><span id="olumyazi"></span></div>
+<div id="esitleEkran" hidden><div><span>Herkes aynı yöne baksın</span><b id="esitleYazi">3</b></div></div>
 <div id="mesaj" class="golge"></div>
 <div id="durumyazi" class="golge"></div>
 <div id="dikey">
@@ -1004,17 +1011,26 @@ function yonDinle(){
   addEventListener('deviceorientation',e=>{ if(!('ondeviceorientationabsolute' in window)) isle(e,false); else if(e.beta!=null){ yonOlay=true; indi=kameraYonu(e.alpha||0,e.beta,e.gamma).yukari<-.77; } });
 }
 // Nişan alanın karşısındaki oyuncuyu seçer: önce telefonu ona dönük olan, yoksa telefonunu indirmiş olan
+// Vurulan kişi: telefonu nişan alanın tam karşısına (sana) dönük olan, ayakta bir oyuncu olmalı.
+// Kişi sayısı fark etmez; 2 kişide de bu kontrol yapılır. Ölü/elenmiş oyuncular hiç aday değildir.
+const YON_TOLERANS=65;
 function secHedef(liste,atanId,atanYon){
   const rakip=liste.filter(p=>p.id!==atanId&&p.can>0);
-  if(rakip.length===1) return rakip[0];
-  if(atanYon!=null){
-    const karsi=(atanYon+180)%360; let en=null, ef=70;
-    for(const p of rakip){ if(p.yon==null||p.indi) continue; const f=aciFark(p.yon,karsi); if(f<ef){ef=f;en=p;} }
-    if(en) return en;
-  }
-  const inik=rakip.filter(p=>p.indi);
-  return inik.length===1?inik[0]:null;
+  if(!rakip.length) return null;
+  // Ateş edenin pusulası yoksa yön kontrolü yapılamaz: tek rakip varsa onu say
+  if(atanYon==null) return rakip.length===1?rakip[0]:null;
+  const karsi=(atanYon+180)%360; let en=null, ef=YON_TOLERANS;
+  for(const p of rakip){ if(p.yon==null||p.indi) continue; const f=aciFark(p.yon,karsi); if(f<ef){ef=f;en=p;} }
+  if(en) return en;
+  // Telefonunu yere indirip saklanan oyuncu korunmaz
+  const inik=rakip.filter(p=>p.indi); if(inik.length===1) return inik[0];
+  // Pusulası hiç çalışmayan tek rakip
+  if(rakip.length===1&&rakip[0].yon==null) return rakip[0];
+  return null;
 }
+/* Pusula eşitleme: herkes aynı yöne bakarken o anki yönü sıfır kabul eder; telefonlar arası sapma düzelir */
+let pusulaOfset=0;
+const duzYon=()=>yonum==null?null:Math.round((yonum-pusulaOfset+360)%360);
 
 /* ---------- Odayı kuran telefon hakem görevi görür ---------- */
 const oyuncular=new Map(), hatlar=new Map(), SURE=180, CEZA_SURE=4000;
@@ -1023,7 +1039,7 @@ function yolla(k,v){ if(k===id) al(v); else hatlar.get(k)?.send(v); }
 function yayinla(){
   const simdi=Date.now();
   const v={t:'durum',durum,macModu,kazanan,kalan:Math.max(0,Math.ceil((bitis-simdi)/1000)),
-    oyuncular:[...oyuncular.values()].map(o=>({id:o.id,ad:o.ad,renk:o.renk,silah:o.silah,can:o.can,skor:o.skor,olum:o.olum,yon:o.yon,indi:o.indi,elendi:!!o.elendi,
+    oyuncular:[...oyuncular.values()].map(o=>({id:o.id,ad:o.ad,renk:o.renk,silah:o.silah,can:o.can,skor:o.skor,olum:o.olum,yon:o.yon,indi:o.indi,elendi:!!o.elendi,esit:!!o.esit,
       donus:Math.max(0,Math.ceil((o.donus-simdi)/1000))}))};
   for(const k of [id,...hatlar.keys()]) yolla(k,v);
 }
@@ -1046,6 +1062,8 @@ function islem(m){
     return {};
   }
   if(m.tur==='silah'&&SILAHLAR[m.silah]&&durum!=='mac') p.silah=m.silah;
+  if(m.tur==='esitle'&&durum!=='mac'){ for(const k of [id,...hatlar.keys()]) yolla(k,{t:'esitle'}); return {}; }
+  if(m.tur==='esitlendi') p.esit=!!m.tamam;
   if(m.tur==='macmod'&&durum!=='mac'&&(m.mod==='klasik'||m.mod==='eleme')) macModu=m.mod;
   if(m.tur==='basla'){
     if(oyuncular.size<2) return {hata:'En az 2 oyuncu gerekli.'};
@@ -1057,7 +1075,7 @@ function islem(m){
     if(simdi-p.son<s.aralik*.8||!s.hasar[m.bolge]) return {};
     p.son=simdi;
     const h=secHedef([...oyuncular.values()],p.id,Number.isFinite(m.yon)?m.yon:p.yon);
-    if(!h){ yolla(p.id,{t:'iska'}); return {}; }
+    if(!h){ yolla(p.id,{t:'iska',neden:[...oyuncular.values()].some(o=>o.id!==p.id&&o.can>0)?'yon':'yok'}); return {}; }
     if(simdi<h.koruma){ yolla(p.id,{t:'korumali',kim:h.ad}); return {}; }
     const carpan=Math.min(1,Math.max(s.menzil,Number(m.carpan)||1));
     const hasar=Math.max(1,Math.round(s.hasar[m.bolge]*carpan));
@@ -1107,7 +1125,8 @@ function al(m){
     yaz(`${m.kim}: ${BOLGE_AD[m.bolge]} -${m.hasar}`,1200);
   }
   if(m.t==='ceza'&&m.oldu){ vurulmaEfekti(10,true); yaz('Telefonu indirdiğin için düştün',2000); }
-  if(m.t==='iska') yaz('Kim olduğu bulunamadı, telefonunu ona dön',1100);
+  if(m.t==='iska') yaz(m.neden==='yon'?'Sayılmadı: karşındaki sana dönük değil':'Sayılmadı: ayakta rakip yok',1100);
+  if(m.t==='esitle') esitlemeBaslat();
   if(m.t==='korumali') yaz(m.kim+' yeni doğdu, 2 sn korumalı',1100);
 }
 function vurulmaEfekti(hasar,oldu){
@@ -1155,7 +1174,7 @@ function ciz(){
   $('odabaslik').textContent=D.durum==='bitti'?(D.kazanan?'Kazanan: '+D.kazanan:'Maç sonucu'):'Oda '+oda;
   for(const b of document.querySelectorAll('#macModlari .secenek')){ const s=b.dataset.mm===(D.macModu||'klasik'); b.classList.toggle('secili',s); b.setAttribute('aria-pressed',s); }
   $('basla').textContent=D.durum==='bitti'?'Tekrar oyna':'Maçı başlat';
-  const yeni=JSON.stringify([D.durum,D.oyuncular.map(o=>[o.ad,o.renk,o.silah,o.skor,o.olum])]);
+  const yeni=JSON.stringify([D.durum,D.oyuncular.map(o=>[o.ad,o.renk,o.silah,o.skor,o.olum,o.esit])]);
   if(yeni!==imza){
     imza=yeni;
     const sirali=[...D.oyuncular].sort((a,b)=>D.durum==='bitti'?b.skor-a.skor||a.olum-b.olum:0);
@@ -1163,7 +1182,7 @@ function ciz(){
       const d=document.createElement('div'); d.className='kisi'; d.style.borderColor=o.renk;
       const ad=document.createElement('span'); ad.textContent=o.ad+(o.id===id?' (sen)':'');
       const ek=document.createElement('small');
-      ek.textContent=D.durum==='bitti'?`${o.skor} öldürme, ${o.olum} ölüm`:SILAHLAR[o.silah].ad;
+      ek.textContent=D.durum==='bitti'?`${o.skor} öldürme, ${o.olum} ölüm`:(o.esit?'Pusula eşit':'Pusula eşitlenmedi');
       d.append(ad,ek); return d;
     }));
     skorTablosu();
@@ -1246,7 +1265,7 @@ function hedefGoster(){
   const h=D.durum==='mac'&&ben()?.can>0?hedefBul():null, n=$('nisan');
   let sinif='', yazi='';
   if(h){
-    const kim=secHedef(D.oyuncular,id,yonum);
+    const kim=secHedef(D.oyuncular,id,duzYon());
     sinif=kim?'hedef':'belirsiz';
     yazi=BOLGE_AD[h.bolge]+(kim?' - '+kim.ad:' - kim olduğu belirsiz');
   }
@@ -1287,7 +1306,7 @@ function atesEt(){
     const h=hedefBul();
     if(h){
       const t=Math.min(1,Math.max(0,(h.boy-.08)/.17));
-      api({tur:'vur',bolge:h.bolge,carpan:+(s.menzil+(1-s.menzil)*t).toFixed(2),yon:yonum==null?null:Math.round(yonum)});
+      api({tur:'vur',bolge:h.bolge,carpan:+(s.menzil+(1-s.menzil)*t).toFixed(2),yon:duzYon()});
     }
   }
   const olcek=innerHeight/400;
@@ -1418,7 +1437,7 @@ async function basla(kur){
       hat.on('data',al);
       hat.on('close',()=>yaz('Bağlantı koptu. Sayfayı yenile.',5000));
     }
-    setInterval(()=>api({tur:'yon',yon:yonum==null?null:Math.round(yonum),indi}),300);
+    setInterval(()=>api({tur:'yon',yon:duzYon(),indi}),300);
     setTimeout(()=>{ $('uyariYon').hidden=yonum!=null; },3000);
   });
 }
@@ -1444,6 +1463,22 @@ $('gir').onclick=()=>basla(false);
 $('basla').onclick=()=>api({tur:'basla'});
 try{ $('ad').value=localStorage.ad||''; }catch{}
 $('ad').onchange=()=>{ try{ localStorage.ad=$('ad').value; }catch{} };
+
+/* ---------- Pusula eşitleme (lobide herkes aynı anda) ---------- */
+let esitleniyor=false;
+function esitlemeBaslat(){
+  if(esitleniyor) return; esitleniyor=true;
+  const k=$('esitleEkran'), y=$('esitleYazi'); k.hidden=false;
+  let say=3;
+  const adim=()=>{
+    if(say>0){ y.textContent=say; tik(0,900,.2); say--; setTimeout(adim,1000); return; }
+    if(yonum==null){ y.textContent='Bu telefonda pusula çalışmıyor'; api({tur:'esitlendi',tamam:false}); }
+    else{ pusulaOfset=yonum; y.textContent='Eşitlendi'; tik(0,1600,.25); api({tur:'esitlendi',tamam:true}); }
+    setTimeout(()=>{ k.hidden=true; esitleniyor=false; },1200);
+  };
+  adim();
+}
+$('esitled').onclick=()=>api({tur:'esitle'});
 
 /* ---------- Kan efektleri ---------- */
 const KAN={lekeler:[],ogeler:[],ctx:null};
