@@ -1,0 +1,15 @@
+{
+  "name": "Işık Savaşı",
+  "short_name": "Işık Savaşı",
+  "description": "Dişkaya GAMES - telefon kamerasıyla gerçek odanda çatış",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#06070b",
+  "theme_color": "#06070b",
+  "icons": [
+    {"src": "ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
